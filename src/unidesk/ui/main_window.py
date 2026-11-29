@@ -53,6 +53,7 @@ class UniOSWelcome(QMainWindow):  # pylint: disable=too-many-instance-attributes
         self.setCentralWidget(self._stack)
         self._page_indices = {}
         self._announcement_item = ann_fetcher.current_announcement()
+        self._announcements_page = None
 
         self._build_main()
         self._build_subpages()
@@ -166,15 +167,16 @@ class UniOSWelcome(QMainWindow):  # pylint: disable=too-many-instance-attributes
             return
         self._announcement_item = item
         ann_fetcher.save_cached_announcement(item)
+        if self._announcements_page is not None:
+            self._announcements_page.set_announcement(item)
 
     def _build_subpages(self):
+        self._announcements_page = build_announcements_page(self._show_main)
         subpages = {
             **{key: build_text_page(key, self._show_main) for key in PAGES},
             UI["credits_page_title"]: build_credits_page(self._show_main),
             UI["links_page_title"]: build_links_page(self._show_main),
-            UI["announcements_page_title"]: build_announcements_page(
-                self._show_main
-            ),
+            UI["announcements_page_title"]: self._announcements_page,
             UI["academic_config_page_title"]: build_academic_config_page(
                 self._show_main
             ),

@@ -3,7 +3,7 @@
 
 import json
 import re
-from datetime import date
+from datetime import datetime, timezone
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QUrl, pyqtSignal
@@ -16,8 +16,24 @@ ANNOUNCEMENTS_URL = (
 )
 SUPPORTED_SCHEMA_VERSION = 1
 _TRANSFER_TIMEOUT_MS = 8000
-_MAX_BODY_CHARS = 240
+_MAX_BODY_CHARS = 4000
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _parse_published_at(value):
+    """@brief Parses a date-only value or a full ISO timestamp as an aware datetime.
+    @param value Candidate published_at string.
+    @return A timezone-aware datetime, or None when the value is invalid.
+    """
+    if not isinstance(value, str) or not _DATE_PREFIX.match(value):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def cache_path():
@@ -45,11 +61,7 @@ def _normalise(raw):  # pylint: disable=too-many-return-statements
         return None
 
     published_at = raw.get("published_at")
-    if not isinstance(published_at, str) or not _DATE_PREFIX.match(published_at):
-        return None
-    try:
-        date.fromisoformat(published_at[:10])
-    except ValueError:
+    if _parse_published_at(published_at) is None:
         return None
 
     schema_version = raw.get("schema_version")
@@ -59,7 +71,7 @@ def _normalise(raw):  # pylint: disable=too-many-return-statements
         return None
 
     if len(body) > _MAX_BODY_CHARS:
-        body = body[:_MAX_BODY_CHARS] + "…"
+        return None
 
     return {
         "schema_version": schema_version,
@@ -96,7 +108,7 @@ def pick_latest(data):
 
     return max(
         candidates,
-        key=lambda item: date.fromisoformat(item["published_at"][:10]),
+        key=lambda item: _parse_published_at(item["published_at"]),
     )
 
 

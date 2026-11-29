@@ -174,6 +174,31 @@ def test_pick_latest_does_not_mutate_input():
     assert data == snapshot
 
 
+def test_pick_latest_same_day_uses_the_time():
+    morning = _item(title="Morning", published_at="2026-11-19T09:00:00Z")
+    evening = _item(title="Evening", published_at="2026-11-19T18:00:00Z")
+    assert ann_fetcher.pick_latest([evening, morning])["title"] == "Evening"
+    assert ann_fetcher.pick_latest([morning, evening])["title"] == "Evening"
+
+
+def test_pick_latest_compares_date_only_and_full_timestamp():
+    date_only = _item(title="Date only", published_at="2026-11-19")
+    timestamp = _item(title="Timestamp", published_at="2026-11-19T10:00:00Z")
+    assert ann_fetcher.pick_latest([date_only, timestamp])["title"] == "Timestamp"
+    earlier = _item(title="Earlier", published_at="2026-11-18T23:00:00Z")
+    assert ann_fetcher.pick_latest([date_only, earlier])["title"] == "Date only"
+
+
+def test_pick_latest_parses_timestamps_with_explicit_offset():
+    utc = _item(title="UTC", published_at="2026-11-19T10:00:00Z")
+    offset = _item(title="Offset", published_at="2026-11-19T13:00:00+02:00")
+    assert ann_fetcher.pick_latest([utc, offset])["title"] == "Offset"
+
+
+def test_normalise_rejects_unparseable_timestamp():
+    assert ann_fetcher._normalise(_item(published_at="2026-11-19T25:00:00Z")) is None
+
+
 # _normalise
 
 
@@ -185,12 +210,16 @@ def test_normalise_rejects_newer_schema_version():
     assert ann_fetcher._normalise(_item(schema_version=2)) is None
 
 
-def test_normalise_truncates_long_body():
-    raw = _item(body="a" * 300)
+def test_normalise_preserves_long_body():
+    raw = _item(body="a" * 1200)
     item = ann_fetcher._normalise(raw)
     assert item is not raw
-    assert item["body"] == ("a" * ann_fetcher._MAX_BODY_CHARS) + "…"
-    assert len(item["body"]) == ann_fetcher._MAX_BODY_CHARS + 1
+    assert item["body"] == "a" * 1200
+
+
+def test_normalise_rejects_body_over_rejection_bound():
+    raw = _item(body="a" * (ann_fetcher._MAX_BODY_CHARS + 1))
+    assert ann_fetcher._normalise(raw) is None
 
 
 # Cache path
@@ -375,6 +404,33 @@ def test_announcements_page_renders_title_date_and_body(windows, monkeypatch):
     assert page.findChildren(QScrollArea)
 
 
+def test_announcements_page_shows_only_the_date_for_a_timestamp(windows, monkeypatch):
+    item = _item(published_at="2026-11-19T10:00:00Z")
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: item)
+    monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
+    window = windows()
+
+    page = window._stack.widget(window._page_indices[UI["announcements_page_title"]])
+    texts = [label.text() for label in page.findChildren(QLabel)]
+    assert "2026-11-19" in texts
+    assert item["published_at"] not in texts
+
+
+def test_long_body_is_preserved_in_full_in_cache_and_on_the_page(
+    windows, monkeypatch, isolated_home
+):
+    body = ("long " * 299) + "long"
+    item = _item(body=body)
+    ann_fetcher.save_cached_announcement(item)
+    assert ann_fetcher.read_cached_announcement()["body"] == body
+    monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
+    window = windows()
+
+    page = window._stack.widget(window._page_indices[UI["announcements_page_title"]])
+    texts = [label.text() for label in page.findChildren(QLabel)]
+    assert body in texts
+
+
 def test_announcements_page_prefers_cached_announcement(windows, monkeypatch):
     cached = _item(title="Cached title")
     seed = _item(title="Seed title")
@@ -438,3 +494,71 @@ def test_window_starts_no_fetch_until_asked(windows, net, monkeypatch):
     window.start_announcements()
     assert len(net.managers) == 1
     assert len(net.managers[0].requests) == 1
+
+
+def test_fetched_announcement_updates_built_page_without_restart(
+    windows, net, monkeypatch
+):
+    seed = _item(title="Seed title", body="Old body")
+    fetched = _item(title="Fetched title", body="New body")
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: None)
+    monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: seed)
+    net.reply = FakeReply(body=_json(fetched), status=200)
+    window = windows()
+    page = window._stack.widget(window._page_indices[UI["announcements_page_title"]])
+    index_before = window._stack.currentIndex()
+
+    window.start_announcements()
+    net.reply.finished.emit()
+
+    assert window._stack.widget(window._page_indices[UI["announcements_page_title"]]) is page
+    assert window._stack.currentIndex() == index_before
+    texts = [label.text() for label in page.findChildren(QLabel)]
+    assert fetched["title"] in texts
+    assert fetched["body"] in texts
+    assert seed["title"] not in texts
+    assert seed["body"] not in texts
+
+
+def test_identical_fetched_announcement_does_not_rerender_the_page(
+    windows, net, monkeypatch
+):
+    item = _item(title="Same title", body="Same body")
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: None)
+    monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: item)
+    net.reply = FakeReply(body=_json(item), status=200)
+    window = windows()
+    page = window._stack.widget(window._page_indices[UI["announcements_page_title"]])
+    before = [id(label) for label in page.findChildren(QLabel)]
+
+    window.start_announcements()
+    net.reply.finished.emit()
+
+    after = [id(label) for label in page.findChildren(QLabel)]
+    assert after == before
+
+
+def test_oversized_body_rejects_payload_and_keeps_previous_announcement(
+    windows, net, monkeypatch
+):
+    previous = _item(title="Previous title", body="Previous body")
+    oversized = _item(
+        title="Oversized title",
+        body="a" * (ann_fetcher._MAX_BODY_CHARS + 1),
+    )
+    saved = []
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: previous)
+    monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
+    monkeypatch.setattr(ann_fetcher, "save_cached_announcement", saved.append)
+    net.reply = FakeReply(body=_json(oversized), status=200)
+    window = windows()
+    page = window._stack.widget(window._page_indices[UI["announcements_page_title"]])
+
+    window.start_announcements()
+    net.reply.finished.emit()
+
+    assert saved == []
+    texts = [label.text() for label in page.findChildren(QLabel)]
+    assert previous["title"] in texts
+    assert previous["body"] in texts
+    assert oversized["title"] not in texts
