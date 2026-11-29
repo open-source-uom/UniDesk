@@ -1,6 +1,6 @@
 pkgname=unidesk
 pkgver=1.1
-pkgrel=2
+pkgrel=3
 pkgdesc="Welcome and academic configuration app for UniOS"
 arch=('any')
 url="https://github.com/opensource-uom/unidesk"
