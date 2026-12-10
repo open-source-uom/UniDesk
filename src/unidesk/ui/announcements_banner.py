@@ -55,17 +55,6 @@ def _elide_two_lines(text, font, width):
     return f"{first}\n{second}"
 
 
-class _ArrowButton(QPushButton):
-    """@brief Arrow button that swallows its press so the banner does not open."""
-
-    def mousePressEvent(self, event):  # pylint: disable=invalid-name
-        """@brief Handles the press locally instead of letting it reach the frame.
-        @param event The mouse press event.
-        """
-        super().mousePressEvent(event)
-        event.accept()
-
-
 class AnnouncementsBanner(QFrame):
     """@brief Card banner that pages through the newest announcements."""
 
@@ -128,7 +117,7 @@ class AnnouncementsBanner(QFrame):
         @param delta Direction passed to _step.
         @return The configured arrow button.
         """
-        button = _ArrowButton(label)
+        button = QPushButton(label)
         button.setFixedSize(34, 26)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setProperty("button", "nav")

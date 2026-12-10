@@ -46,12 +46,13 @@ src/unidesk/
     main.py                   entry point
     helpers/
         text_data.py          loads the text below from the bundled JSON
-        ann_fetcher.py        fetches, parses and caches the announcement
+        ann_fetcher.py        fetches, parses and caches the announcements
         academic_config.py    reads/writes the shared academic profile
         autostart.py          manages launching UniDesk at login
     ui/
         main_window.py        main window and all navigation logic
         announcements_page.py builder for the announcements page
+        announcements_banner.py banner carousel for the main page
         widgets.py            shared widget helpers
         pages/                builders for each page (text, links, credits, academic config)
     styles/
@@ -68,7 +69,7 @@ src/unidesk/
         links.json            external links shown in the Links page
         navigation.json       nav button labels and footer links
         ui_strings.json       buttons, titles and other interface text
-        announcements.json    bundled fallback announcement
+        announcements.json    bundled fallback announcements
         academic_institutions.json  known universities and their departments
 tests/
     conftest.py               isolates $HOME and helper paths per test

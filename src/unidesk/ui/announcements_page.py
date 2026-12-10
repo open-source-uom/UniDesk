@@ -13,7 +13,6 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QLabel, QScrollArea, QSizePolicy
 
-from ..helpers import ann_fetcher
 from ..helpers.text_data import load
 from ..styles.loader import load_qss
 from .widgets import card, qlabel, scroll_page
@@ -128,28 +127,26 @@ def _render(layout, item):
     layout.insertWidget(layout.count() - 1, frame)
 
 
-def build_announcements_page(on_back):
+def build_announcements_page(on_back, initial_item=None):
     """@brief Creates the announcements page with the current announcement.
     @param on_back Callback run when Back is clicked.
+    @param initial_item The announcement to show first, or None for the empty line.
     @return The page widget, with a set_announcement(item) method for in-place updates.
     """
     widget, cl = scroll_page(on_back, UI["announcements_page_title"])
     scroll = widget.findChild(QScrollArea)
-    if scroll is not None:
-        scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     cl.addStretch()
 
-    shown = {"item": ann_fetcher.current_announcement()}
-    _render(cl, shown["item"])
+    shown = initial_item
+    _render(cl, shown)
 
     def set_announcement(item):
-        if item == shown["item"]:
-            return False
+        nonlocal shown
+        if item == shown:
+            return
         _render(cl, item)
-        shown["item"] = item
-        return True
+        shown = item
 
     widget.set_announcement = set_announcement
     return widget

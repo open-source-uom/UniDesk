@@ -44,7 +44,7 @@ def cache_path():
     return Path.home() / ".unios" / "unidesk" / "announcements.json"
 
 
-def _normalise(raw):  # pylint: disable=too-many-return-statements
+def _normalise(raw):
     """@brief Validates one raw announcement and returns a clean copy.
     @param raw A candidate announcement object.
     @return A new dict with the four supported keys, or None if raw is invalid.
@@ -58,20 +58,19 @@ def _normalise(raw):  # pylint: disable=too-many-return-statements
         return None
     title = title.strip()
     body = body.strip()
-    if not title or not body:
-        return None
 
     published_at = raw.get("published_at")
-    if _parse_published_at(published_at) is None:
-        return None
-
     schema_version = raw.get("schema_version")
     if not isinstance(schema_version, int):
         schema_version = 1
-    elif schema_version > SUPPORTED_SCHEMA_VERSION:
-        return None
 
-    if len(body) > _MAX_BODY_CHARS:
+    if (
+        not title
+        or not body
+        or len(body) > _MAX_BODY_CHARS
+        or _parse_published_at(published_at) is None
+        or schema_version > SUPPORTED_SCHEMA_VERSION
+    ):
         return None
 
     return {
@@ -96,7 +95,7 @@ def parse_announcements(data):
     if isinstance(data, str):
         try:
             data = json.loads(data)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except json.JSONDecodeError:
             return []
     if isinstance(data, dict):
         if "announcements" in data:
@@ -131,15 +130,6 @@ def pick_latest(data):
     return items[0] if items else None
 
 
-def parse_payload(text):
-    """@brief Parses fetched or cached announcement text.
-    @param text Raw JSON text.
-    @return The newest normalised announcement, or None on any parse failure.
-    """
-    items = parse_announcements(text)
-    return items[0] if items else None
-
-
 def seed_announcement():
     """@brief Returns the bundled announcement shown when no cache exists.
     @return The normalised seed announcement, or None if the seed is invalid.
@@ -147,44 +137,32 @@ def seed_announcement():
     return pick_latest(load("announcements"))
 
 
-def read_cached_announcement():
+def read_cached_announcements():
     """@brief Reads the cached announcements from the user's home directory.
     @return A newest-first list, or [] when the cache is missing or invalid.
     """
     try:
         text = cache_path().read_text(encoding="utf-8")
-    except (FileNotFoundError, OSError, UnicodeDecodeError):
+    except (OSError, UnicodeDecodeError):
         return []
     return parse_announcements(text)
-
-
-def current_announcement():
-    """@brief Returns the newest cached announcement, falling back to the seed.
-    @return The current normalised announcement, or None when neither is available.
-    """
-    items = read_cached_announcement()
-    if items:
-        return items[0]
-    return seed_announcement()
 
 
 def current_announcements():
     """@brief Returns the cached announcements, falling back to the bundled seed.
     @return A newest-first list, or [] when neither is available.
     """
-    items = read_cached_announcement()
+    items = read_cached_announcements()
     if items:
         return items
     seed = seed_announcement()
     return [seed] if seed is not None else []
 
 
-def save_cached_announcement(items):
+def save_cached_announcements(items):
     """@brief Writes the announcement cache, ignoring filesystem failures.
-    @param items An announcement dict or a list of announcement dicts to cache.
+    @param items A list of announcement dicts to cache.
     """
-    if isinstance(items, dict):
-        items = [items]
     try:
         payload = {
             "schema_version": SUPPORTED_SCHEMA_VERSION,
@@ -201,7 +179,7 @@ def save_cached_announcement(items):
 class AnnouncementFetcher(QObject):
     """@brief Fetches the remote announcements once and emits them when valid."""
 
-    announcement_ready = pyqtSignal(list)
+    announcements_ready = pyqtSignal(list)
 
     def __init__(self, parent=None):
         """@brief Creates a fetcher that does no work until start() is called.
@@ -226,21 +204,16 @@ class AnnouncementFetcher(QObject):
         """@brief Decodes the reply and emits the announcements when they are valid."""
         try:
             reply = self._reply
-            if reply is None:
-                return
             status = reply.attribute(
                 QNetworkRequest.Attribute.HttpStatusCodeAttribute
             )
             if status != 200:
                 return
             payload = reply.readAll()
-            if isinstance(payload, str):
-                text = payload
-            else:
-                text = bytes(payload).decode("utf-8")
+            text = bytes(payload).decode("utf-8")
             items = parse_announcements(text)
             if items:
-                self.announcement_ready.emit(items)
+                self.announcements_ready.emit(items)
         except Exception:  # pylint: disable=broad-except  # noqa: BLE001
             return
         finally:

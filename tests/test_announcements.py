@@ -5,9 +5,8 @@ import json
 
 import pytest
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtNetwork import QNetworkReply
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea
+from PyQt6.QtWidgets import QFrame, QLabel, QScrollArea
 
 from unidesk.helpers import ann_fetcher, text_data
 from unidesk.ui.announcements_banner import AnnouncementsBanner
@@ -30,29 +29,17 @@ def _json(data):
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
-@pytest.fixture(scope="module")
-def qapp():
-    app = QApplication.instance() or QApplication([])
-    yield app
-
-
 class FakeReply(QObject):
     finished = pyqtSignal()
 
-    def __init__(self, body=b"", status=200, error=None):
+    def __init__(self, body=b"", status=200):
         super().__init__()
         self._body = body
         self._status = status
-        self._error = (
-            QNetworkReply.NetworkError.NoError if error is None else error
-        )
         self.deleted = False
 
     def readAll(self):
         return self._body
-
-    def error(self):
-        return self._error
 
     def attribute(self, _attribute):
         return self._status
@@ -165,7 +152,7 @@ def _fetch(net, **reply_args):
     net.reply = FakeReply(**reply_args)
     fetcher = ann_fetcher.AnnouncementFetcher()
     received = []
-    fetcher.announcement_ready.connect(received.append)
+    fetcher.announcements_ready.connect(received.append)
     fetcher.start()
     net.reply.finished.emit()
     return received
@@ -293,13 +280,6 @@ def test_parse_announcements_accepts_bytes_and_a_single_object():
     assert ann_fetcher.parse_announcements(_json(item)) == [item]
 
 
-def test_parse_payload_still_returns_the_newest_single_item():
-    older = _item(title="Older", published_at="2026-01-01")
-    newer = _item(title="Newer", published_at="2026-12-31")
-    assert ann_fetcher.parse_payload(_json([older, newer])) == newer
-    assert ann_fetcher.parse_payload("{not json") is None
-
-
 # _normalise
 
 
@@ -318,7 +298,7 @@ def test_normalise_preserves_long_body():
     assert item["body"] == "a" * 1200
 
 
-def test_normalise_rejects_body_over_rejection_bound():
+def test_normalise_rejects_oversized_body():
     raw = _item(body="a" * (ann_fetcher._MAX_BODY_CHARS + 1))
     assert ann_fetcher._normalise(raw) is None
 
@@ -346,8 +326,8 @@ def test_cache_path_resolves_home_on_each_call(isolated_home, tmp_path, monkeypa
 
 def test_cache_roundtrip_writes_the_envelope_with_a_list(isolated_home):
     item = _item(title="Cached", body="Cached body")
-    ann_fetcher.save_cached_announcement(item)
-    assert ann_fetcher.read_cached_announcement() == [item]
+    ann_fetcher.save_cached_announcements([item])
+    assert ann_fetcher.read_cached_announcements() == [item]
     raw = json.loads(ann_fetcher.cache_path().read_text(encoding="utf-8"))
     assert set(raw) == {"schema_version", "announcements"}
     assert raw["schema_version"] == 1
@@ -360,11 +340,11 @@ def test_old_single_object_cache_loads_as_one_item(isolated_home):
     path = ann_fetcher.cache_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
-    assert ann_fetcher.read_cached_announcement() == [item]
+    assert ann_fetcher.read_cached_announcements() == [item]
 
 
 def test_missing_cache_returns_an_empty_list(isolated_home):
-    assert ann_fetcher.read_cached_announcement() == []
+    assert ann_fetcher.read_cached_announcements() == []
 
 
 @pytest.mark.parametrize("text", ["", "{not json", "[]", "null"])
@@ -372,7 +352,7 @@ def test_corrupt_cache_returns_an_empty_list(isolated_home, text):
     path = ann_fetcher.cache_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    assert ann_fetcher.read_cached_announcement() == []
+    assert ann_fetcher.read_cached_announcements() == []
 
 
 def test_cache_write_failure_is_silent(isolated_home, monkeypatch):
@@ -381,7 +361,7 @@ def test_cache_write_failure_is_silent(isolated_home, monkeypatch):
     monkeypatch.setattr(
         ann_fetcher, "cache_path", lambda: blocker / "announcements.json"
     )
-    ann_fetcher.save_cached_announcement(_item())
+    ann_fetcher.save_cached_announcements([_item()])
 
 
 # Fetcher
@@ -410,11 +390,7 @@ def test_200_wrapped_payload_emits_items_newest_first(qapp, net):
     "reply_args",
     [
         {"body": b"not found", "status": 404},
-        {"status": None, "error": QNetworkReply.NetworkError.TimeoutError},
-        {
-            "status": None,
-            "error": QNetworkReply.NetworkError.ConnectionRefusedError,
-        },
+        {"status": None},
         {"body": b"{not json"},
         {"body": b""},
         {
@@ -506,7 +482,7 @@ def test_banner_body_click_opens_the_page_on_the_shown_item(
         _item(title="Second", body="Second body", published_at="2026-01-02"),
         _item(title="Third", body="Third body", published_at="2026-01-01"),
     ]
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: items)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", lambda: items)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
     window = windows()
     window.show()
@@ -559,7 +535,7 @@ def test_banner_re_elides_the_body_on_resize(banners, qapp):
 
 
 def test_banner_is_the_first_widget_above_the_hero(windows, monkeypatch):
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: _item())
     window = windows()
 
@@ -617,7 +593,7 @@ def test_announcements_page_renders_title_date_and_body(windows, monkeypatch):
         published_at="2026-11-19",
         body="Page body",
     )
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: [item])
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", lambda: [item])
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
     window = windows()
 
@@ -631,7 +607,7 @@ def test_announcements_page_renders_title_date_and_body(windows, monkeypatch):
 
 def test_announcements_page_shows_only_the_date_for_a_timestamp(windows, monkeypatch):
     item = _item(published_at="2026-11-19T10:00:00Z")
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: [item])
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", lambda: [item])
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
     window = windows()
 
@@ -646,8 +622,8 @@ def test_long_body_is_preserved_in_full_in_cache_and_on_the_page(
 ):
     body = ("long " * 299) + "long"
     item = _item(body=body)
-    ann_fetcher.save_cached_announcement(item)
-    assert ann_fetcher.read_cached_announcement()[0]["body"] == body
+    ann_fetcher.save_cached_announcements([item])
+    assert ann_fetcher.read_cached_announcements()[0]["body"] == body
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
     window = windows()
 
@@ -659,7 +635,7 @@ def test_long_body_is_preserved_in_full_in_cache_and_on_the_page(
 def test_announcements_page_prefers_cached_announcement(windows, monkeypatch):
     cached = _item(title="Cached title")
     seed = _item(title="Seed title")
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: [cached])
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", lambda: [cached])
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: seed)
     window = windows()
 
@@ -672,7 +648,7 @@ def test_announcements_page_prefers_cached_announcement(windows, monkeypatch):
 def test_announcements_page_shows_empty_line_when_nothing_is_available(
     windows, monkeypatch
 ):
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
     window = windows()
 
@@ -690,29 +666,29 @@ def test_announcements_page_shows_empty_line_when_nothing_is_available(
 
 def test_same_fetched_item_is_saved_only_once(windows, monkeypatch):
     saved = []
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
-    monkeypatch.setattr(ann_fetcher, "save_cached_announcement", saved.append)
+    monkeypatch.setattr(ann_fetcher, "save_cached_announcements", saved.append)
     window = windows()
     item = _item(title="Fetched")
-    window._on_announcement_fetched([item])
-    window._on_announcement_fetched([item])
+    window._on_announcements_fetched([item])
+    window._on_announcements_fetched([item])
     assert saved == [[item]]
 
 
 def test_fetched_item_equal_to_rendered_seed_is_not_saved(windows, monkeypatch):
     saved = []
     seed = _item(title="Seed title")
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: seed)
-    monkeypatch.setattr(ann_fetcher, "save_cached_announcement", saved.append)
+    monkeypatch.setattr(ann_fetcher, "save_cached_announcements", saved.append)
     window = windows()
-    window._on_announcement_fetched([seed])
+    window._on_announcements_fetched([seed])
     assert saved == []
 
 
 def test_window_starts_no_fetch_until_asked(windows, net, monkeypatch):
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: _item())
     window = windows()
     assert net.managers == []
@@ -726,7 +702,7 @@ def test_fetched_announcement_updates_built_page_without_restart(
 ):
     seed = _item(title="Seed title", body="Old body")
     fetched = _item(title="Fetched title", body="New body")
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: seed)
     net.reply = FakeReply(body=_json(fetched), status=200)
     window = windows()
@@ -749,7 +725,7 @@ def test_identical_fetched_announcement_does_not_rerender_the_page(
     windows, net, monkeypatch
 ):
     item = _item(title="Same title", body="Same body")
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", list)
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", list)
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: item)
     net.reply = FakeReply(body=_json(item), status=200)
     window = windows()
@@ -772,9 +748,9 @@ def test_oversized_body_rejects_payload_and_keeps_previous_announcement(
         body="a" * (ann_fetcher._MAX_BODY_CHARS + 1),
     )
     saved = []
-    monkeypatch.setattr(ann_fetcher, "read_cached_announcement", lambda: [previous])
+    monkeypatch.setattr(ann_fetcher, "read_cached_announcements", lambda: [previous])
     monkeypatch.setattr(ann_fetcher, "seed_announcement", lambda: None)
-    monkeypatch.setattr(ann_fetcher, "save_cached_announcement", saved.append)
+    monkeypatch.setattr(ann_fetcher, "save_cached_announcements", saved.append)
     net.reply = FakeReply(body=_json(oversized), status=200)
     window = windows()
     page = window._stack.widget(window._page_indices[UI["announcements_page_title"]])

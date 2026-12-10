@@ -59,8 +59,8 @@ class UniOSWelcome(QMainWindow):  # pylint: disable=too-many-instance-attributes
         self._build_main()
         self._build_subpages()
         self._announcement_fetcher = ann_fetcher.AnnouncementFetcher(self)
-        self._announcement_fetcher.announcement_ready.connect(
-            self._on_announcement_fetched
+        self._announcement_fetcher.announcements_ready.connect(
+            self._on_announcements_fetched
         )
 
     def _build_main(self):
@@ -147,20 +147,23 @@ class UniOSWelcome(QMainWindow):  # pylint: disable=too-many-instance-attributes
         bottom_row.addWidget(cfg_btn)
         return bottom_row, autostart_cb
 
-    def _on_announcement_fetched(self, items):
+    def _on_announcements_fetched(self, items):
         """@brief Caches fetched announcements and updates the banner and page.
         @param items The fetched normalised announcements, newest first.
         """
         if items == self._announcement_items:
             return
         self._announcement_items = items
-        ann_fetcher.save_cached_announcement(items)
+        ann_fetcher.save_cached_announcements(items)
         self._announcements_banner.set_announcements(items)
-        if self._announcements_page is not None and items:
+        if items:
             self._announcements_page.set_announcement(items[0])
 
     def _build_subpages(self):
-        self._announcements_page = build_announcements_page(self._show_main)
+        self._announcements_page = build_announcements_page(
+            self._show_main,
+            self._announcement_items[0] if self._announcement_items else None,
+        )
         subpages = {
             **{key: build_text_page(key, self._show_main) for key in PAGES},
             UI["credits_page_title"]: build_credits_page(self._show_main),
@@ -183,7 +186,7 @@ class UniOSWelcome(QMainWindow):  # pylint: disable=too-many-instance-attributes
     def _open_announcements(self):
         """@brief Opens the announcements page on the item the banner is showing."""
         item = self._announcements_banner.current()
-        if item is not None and self._announcements_page is not None:
+        if item is not None:
             self._announcements_page.set_announcement(item)
         self._show_page(UI["announcements_page_title"])
 
