@@ -16,9 +16,6 @@ from PyQt6.QtWidgets import (
 from ..helpers.text_data import load
 from ..styles.loader import load_qss
 
-UI = load("ui_strings")
-FOOTER_LINKS = load("navigation")["footer_links"]
-
 
 def qlabel(text, role="body", wrap=False):
     """@brief Creates a label styled by its role in labels.qss.
@@ -53,6 +50,7 @@ def back_bar(title, on_back):
     @param on_back Callback run when Back is clicked.
     @return The bar widget.
     """
+    ui = load("ui_strings")
     bar_widget = QWidget()
     bar_widget.setFixedHeight(40)
     bar_widget.setProperty("layout", "bar")
@@ -60,7 +58,7 @@ def back_bar(title, on_back):
     layout = QHBoxLayout(bar_widget)
     layout.setContentsMargins(12, 0, 12, 0)
 
-    btn = QPushButton(UI["back_button"])
+    btn = QPushButton(ui["back_button"])
     btn.setFixedWidth(70)
     btn.setProperty("button", "back")
     btn.setStyleSheet(load_qss("widgets/controls.qss"))
@@ -131,24 +129,25 @@ def footer(on_configure=None):
     @param on_configure Optional callback. When given, a Configure button is added that runs it.
     @return The footer widget.
     """
+    ui = load("ui_strings")
     footer_widget = QWidget()
     footer_widget.setFixedHeight(40)
     footer_widget.setProperty("layout", "bar")
     footer_widget.setStyleSheet(load_qss("widgets/layout.qss"))
     ft = QHBoxLayout(footer_widget)
     ft.setContentsMargins(14, 0, 14, 0)
-    ft.addWidget(qlabel(UI["footer_copyright"], role="footer"))
+    ft.addWidget(qlabel(ui["footer_copyright"], role="footer"))
     ft.addStretch()
 
     if on_configure is not None:
-        cfg = QPushButton(UI["configure_button"])
+        cfg = QPushButton(ui["configure_button"])
         cfg.setProperty("button", "footer-link")
         cfg.setStyleSheet(load_qss("widgets/controls.qss"))
         cfg.setCursor(Qt.CursorShape.PointingHandCursor)
         cfg.clicked.connect(lambda _: on_configure())
         ft.addWidget(cfg)
 
-    for link in FOOTER_LINKS:
+    for link in load("navigation")["footer_links"]:
         b = QPushButton(link["label"])
         b.setProperty("button", "footer-link")
         b.setStyleSheet(load_qss("widgets/controls.qss"))
