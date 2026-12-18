@@ -11,7 +11,7 @@ import os
 from functools import cache
 from importlib.resources import files
 
-from . import translate
+from . import settings
 
 _TEXT_DATA_PACKAGE = "unidesk.assets.text_data"
 
@@ -22,7 +22,7 @@ SUPPORTED = ("en", "el")
 # the name of the language it will switch to.
 LANGUAGE_NAMES = {"en": "English", "el": "Ελληνικά"}
 
-_current_lang = None
+_STATE = {"lang": None}
 
 
 def detect_language():
@@ -36,7 +36,7 @@ def detect_language():
     if override:
         return override if override in SUPPORTED else DEFAULT_LANG
 
-    saved = translate.load_language()
+    saved = settings.load_language()
     if saved in SUPPORTED:
         return saved
 
@@ -59,10 +59,9 @@ def get_language():
     """@brief Returns the active UI language, detecting it on first use.
     @return A code from SUPPORTED.
     """
-    global _current_lang
-    if _current_lang is None:
-        _current_lang = detect_language()
-    return _current_lang
+    if _STATE["lang"] is None:
+        _STATE["lang"] = detect_language()
+    return _STATE["lang"]
 
 
 def set_language(lang):
@@ -71,8 +70,7 @@ def set_language(lang):
     Pages that were already built keep their old text; this only affects later loads.
     @param lang A code from SUPPORTED.
     """
-    global _current_lang
-    _current_lang = lang if lang in SUPPORTED else DEFAULT_LANG
+    _STATE["lang"] = lang if lang in SUPPORTED else DEFAULT_LANG
 
 
 def next_language(lang):

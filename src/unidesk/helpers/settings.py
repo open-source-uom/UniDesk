@@ -5,9 +5,15 @@ import json
 import os
 
 
-def _translate_path():
-    """@brief Location of the settings file, resolved on every call so tests can redirect HOME."""
-    return os.path.join(os.path.expanduser("~"), ".config", "unidesk", "settings.json")
+def _settings_path():
+    """@brief Location of the settings file, resolved on every call so tests can redirect HOME.
+
+    Uses $XDG_CONFIG_HOME when it is set and ~/.config otherwise, like UniNews.
+    """
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
+        os.path.expanduser("~"), ".config"
+    )
+    return os.path.join(base, "unidesk", "settings.json")
 
 
 def _read():
@@ -15,7 +21,7 @@ def _read():
     @return The saved settings dict, or {} if the file is missing, corrupt or not a dict.
     """
     try:
-        with open(_translate_path(), encoding="utf-8") as f:
+        with open(_settings_path(), encoding="utf-8") as f:
             data = json.load(f)
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
@@ -39,7 +45,7 @@ def save_language(lang):
     """
     data = _read()
     data["language"] = lang
-    path = _translate_path()
+    path = _settings_path()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
