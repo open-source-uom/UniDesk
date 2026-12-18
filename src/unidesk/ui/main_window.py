@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import (
 )
 
 from ..helpers.autostart import set_autostart
-from ..helpers.settings import save_language
 from ..helpers.text_data import (
     LANGUAGE_NAMES,
     get_language,
@@ -23,6 +22,7 @@ from ..helpers.text_data import (
     pages,
     set_language,
 )
+from ..helpers.settings import save_language
 from ..styles.loader import load_qss
 from .pages.academic_config_page import build_academic_config_page
 from .pages.credits_page import build_credits_page
@@ -57,6 +57,8 @@ class UniOSWelcome(QMainWindow):
         self._stack = QStackedWidget()
         self.setCentralWidget(self._stack)
         self._page_indices = {}
+        self._autostart_cb = None
+        self._language_btn = Nonesp
 
         self._build_ui()
 
@@ -101,7 +103,7 @@ class UniOSWelcome(QMainWindow):
         self._stack.addWidget(main_page)  # index 0
 
     def _build_hero(self):
-        UI = load("ui_strings")
+        ui = load("ui_strings")
         hero = QWidget()
         hero.setProperty("layout", "hero")
         hero.setStyleSheet(load_qss("widgets/layout.qss"))
@@ -114,11 +116,11 @@ class UniOSWelcome(QMainWindow):
         top_row.addStretch()
         hl.addLayout(top_row)
 
-        hero_title = qlabel(UI["hero_title"], role="title")
+        hero_title = qlabel(ui["hero_title"], role="title")
         hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hl.addWidget(hero_title)
 
-        hero_sub = qlabel(UI["hero_subtitle"], role="body")
+        hero_sub = qlabel(ui["hero_subtitle"], role="body")
         hero_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hl.addWidget(hero_sub)
         return hero
@@ -146,16 +148,16 @@ class UniOSWelcome(QMainWindow):
         return col
 
     def _build_bottom_row(self):
-        UI = load("ui_strings")
+        ui = load("ui_strings")
         bottom_row = QHBoxLayout()
         bottom_row.setContentsMargins(28, 0, 28, 14)
-        autostart_cb = QCheckBox(UI["autostart_checkbox"])
+        autostart_cb = QCheckBox(ui["autostart_checkbox"])
         autostart_cb.setChecked(True)
         autostart_cb.setProperty("control", "autostart")
         autostart_cb.setStyleSheet(load_qss("widgets/controls.qss"))
 
         autostart_cb.stateChanged.connect(self._toggle_autostart)
-        cfg_btn = QPushButton(UI["configure_button"])
+        cfg_btn = QPushButton(ui["configure_button"])
         cfg_btn.setFixedHeight(28)
         cfg_btn.setProperty("button", "configure")
         cfg_btn.setStyleSheet(load_qss("widgets/controls.qss"))
@@ -178,7 +180,7 @@ class UniOSWelcome(QMainWindow):
             self._page_indices[key] = self._stack.addWidget(widget)
 
     def _switch_language(self, lang):
-        """@brief Switches the UI language, remembers it, and rebuilds every page.
+        """@brief Switches the ui language, remembers it, and rebuilds every page.
 
         The autostart checkbox keeps its state without writing the autostart file again.
         @param lang Language code to switch to.

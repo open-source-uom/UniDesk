@@ -25,6 +25,10 @@ def isolated_home(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
 
+    monkeypatch.setenv("HOME", str(home))
+    # A developer's real XDG_CONFIG_HOME would redirect the settings file out of the temp dir.
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
     config_dir = home / ".unios"
     monkeypatch.setattr(academic_config, "CONFIG_DIR", str(config_dir))
     monkeypatch.setattr(

@@ -24,6 +24,22 @@ def _academic_combo(placeholder, items=()):
     combo.setCurrentIndex(-1)
     return combo
 
+def _prefill_from_saved_config(university_combo, department_combo, universities):
+    """@brief Selects the saved university and department in the combo boxes.
+
+    Values we don't know are skipped, because UniBackpack may have entries we
+    haven't mirrored yet.
+    @param university_combo Combo box listing the universities.
+    @param department_combo Combo box listing the departments of the chosen university.
+    @param universities Dict of university name to its list of departments.
+    """
+    saved = load_academic_config()
+    university = saved["universityName"]
+    department = saved["departmentName"]
+    if university in universities:
+        university_combo.setCurrentText(university)
+        if department in universities[university]:
+            department_combo.setCurrentText(department)
 
 def build_academic_config_page(on_back):
     """@brief Creates the academic profile page, pre-filled from the saved config.
@@ -32,21 +48,21 @@ def build_academic_config_page(on_back):
     @param on_back Callback run when Back is clicked.
     @return The page widget.
     """
-    UI = load("ui_strings")
-    UNIVERSITIES = load("academic_institutions")["universities"]
-    widget, cl = scroll_page(on_back, UI["academic_config_page_title"])
+    ui = load("ui_strings")
+    universities = load("academic_institutions")["universities"]
+    widget, cl = scroll_page(on_back, ui["academic_config_page_title"])
 
-    intro = qlabel(UI["academic_config_intro"], role="body", wrap=True)
+    intro = qlabel(ui["academic_config_intro"], role="body", wrap=True)
     cl.addWidget(intro)
 
-    cl.addWidget(qlabel(UI["academic_university_label"], role="field-label"))
+    cl.addWidget(qlabel(ui["academic_university_label"], role="field-label"))
     university_combo = _academic_combo(
-        UI["academic_university_placeholder"], UNIVERSITIES.keys()
+        ui["academic_university_placeholder"], universities.keys()
     )
     cl.addWidget(university_combo)
 
-    cl.addWidget(qlabel(UI["academic_department_label"], role="field-label"))
-    department_combo = _academic_combo(UI["academic_department_placeholder"])
+    cl.addWidget(qlabel(ui["academic_department_label"], role="field-label"))
+    department_combo = _academic_combo(ui["academic_department_placeholder"])
     cl.addWidget(department_combo)
 
     status = qlabel("", role="muted", wrap=True)
@@ -60,23 +76,15 @@ def build_academic_config_page(on_back):
     def refresh_departments():
         university = university_combo.currentText()
         department_combo.clear()
-        if university in UNIVERSITIES:
-            department_combo.addItems(UNIVERSITIES[university])
+        if university in universities:
+            department_combo.addItems(universities[university])
         department_combo.setCurrentIndex(-1)
 
     university_combo.currentIndexChanged.connect(lambda _: refresh_departments())
 
-    # Pre-fill from any existing config, but only if the saved values are still
-    # known to us (UniBackpack may have entries we haven't mirrored yet).
-    saved = load_academic_config()
-    saved_university = saved["universityName"]
-    saved_department = saved["departmentName"]
-    if saved_university in UNIVERSITIES:
-        university_combo.setCurrentText(saved_university)
-        if saved_department in UNIVERSITIES[saved_university]:
-            department_combo.setCurrentText(saved_department)
+    _prefill_from_saved_config(university_combo, department_combo, universities)
 
-    save_btn = QPushButton(UI["academic_save_button"])
+    save_btn = QPushButton(ui["academic_save_button"])
     save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     save_btn.setProperty("button", "save")
     save_btn.setStyleSheet(load_qss("widgets/controls.qss"))
@@ -85,12 +93,12 @@ def build_academic_config_page(on_back):
         university = university_combo.currentText()
         department = department_combo.currentText()
         if not university or not department:
-            status.setText(UI["academic_error_incomplete"])
+            status.setText(ui["academic_error_incomplete"])
             set_status_error(True)
             return
         save_academic_config(university, department)
         status.setText(
-            UI["academic_saved_template"].format(
+            ui["academic_saved_template"].format(
                 university=university, department=department
             )
         )
