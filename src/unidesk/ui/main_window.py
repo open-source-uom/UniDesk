@@ -12,9 +12,12 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..helpers import ann_fetcher
 from ..helpers.autostart import set_autostart
 from ..helpers.text_data import load, pages
 from ..styles.loader import load_qss
+from .announcements_banner import AnnouncementsBanner
+from .announcements_page import build_announcements_page
 from .pages.academic_config_page import build_academic_config_page
 from .pages.credits_page import build_credits_page
 from .pages.links_page import build_links_page
@@ -33,7 +36,7 @@ NAV_RIGHT = _NAV["nav_right"]
 # Main Window
 
 
-class UniOSWelcome(QMainWindow):
+class UniOSWelcome(QMainWindow):  # pylint: disable=too-many-instance-attributes
     """@brief Main window with a hero, the nav buttons and a stack of subpages.
 
     Index 0 of the stack is the main page and every subpage is looked up by its title.
@@ -50,9 +53,15 @@ class UniOSWelcome(QMainWindow):
         self._stack = QStackedWidget()
         self.setCentralWidget(self._stack)
         self._page_indices = {}
+        self._announcement_items = ann_fetcher.current_announcements()
+        self._announcements_page = None
 
         self._build_main()
         self._build_subpages()
+        self._announcement_fetcher = ann_fetcher.AnnouncementFetcher(self)
+        self._announcement_fetcher.announcements_ready.connect(
+            self._on_announcements_fetched
+        )
 
     def _build_main(self):
         main_page = QWidget()
@@ -62,6 +71,10 @@ class UniOSWelcome(QMainWindow):
         mp.setContentsMargins(0, 0, 0, 0)
         mp.setSpacing(0)
 
+        self._announcements_banner = AnnouncementsBanner()
+        self._announcements_banner.opened.connect(self._open_announcements)
+        self._announcements_banner.set_announcements(self._announcement_items)
+        mp.addWidget(self._announcements_banner)
         mp.addWidget(self._build_hero())
         mp.addWidget(divider())
 
@@ -134,11 +147,28 @@ class UniOSWelcome(QMainWindow):
         bottom_row.addWidget(cfg_btn)
         return bottom_row, autostart_cb
 
+    def _on_announcements_fetched(self, items):
+        """@brief Caches fetched announcements and updates the banner and page.
+        @param items The fetched normalised announcements, newest first.
+        """
+        if items == self._announcement_items:
+            return
+        self._announcement_items = items
+        ann_fetcher.save_cached_announcements(items)
+        self._announcements_banner.set_announcements(items)
+        if items:
+            self._announcements_page.set_announcement(items[0])
+
     def _build_subpages(self):
+        self._announcements_page = build_announcements_page(
+            self._show_main,
+            self._announcement_items[0] if self._announcement_items else None,
+        )
         subpages = {
             **{key: build_text_page(key, self._show_main) for key in PAGES},
             UI["credits_page_title"]: build_credits_page(self._show_main),
             UI["links_page_title"]: build_links_page(self._show_main),
+            UI["announcements_page_title"]: self._announcements_page,
             UI["academic_config_page_title"]: build_academic_config_page(
                 self._show_main
             ),
@@ -146,8 +176,19 @@ class UniOSWelcome(QMainWindow):
         for key, widget in subpages.items():
             self._page_indices[key] = self._stack.addWidget(widget)
 
+    def start_announcements(self):
+        """@brief Starts the single announcement fetch for this launch."""
+        self._announcement_fetcher.start()
+
     def _toggle_autostart(self, _state):
         set_autostart(self._autostart_cb.isChecked())
+
+    def _open_announcements(self):
+        """@brief Opens the announcements page on the item the banner is showing."""
+        item = self._announcements_banner.current()
+        if item is not None:
+            self._announcements_page.set_announcement(item)
+        self._show_page(UI["announcements_page_title"])
 
     def _show_page(self, key):
         self._stack.setCurrentIndex(self._page_indices[key])
